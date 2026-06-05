@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+<meta name="theme-color" content="#0f1117"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Field Tracker"/>
+<link rel="manifest" href="manifest.json"/>
+<link rel="apple-touch-icon" href="icon-192.png"/>
+<title>Field Tracker</title>
+<!-- SheetJS for reading Excel/CSV files -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{
+  --bg:#0f1117;--surface:#171b24;--border:#222636;
+  --accent:#4f8ef7;--green:#00cc66;--red:#ff4466;--warn:#ffaa00;
+  --text:#e8eaf0;--muted:#6b7090;--purple:#a78bfa;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,sans-serif}
+
+/* ── HEADER ── */
+.hdr{padding:14px 16px 10px;background:var(--bg);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:50}
+.hdr-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.hdr-title{font-size:17px;font-weight:700}
+.hdr-title span{color:var(--accent)}
+.status-wrap{display:flex;align-items:center;gap:7px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex-shrink:0;transition:background .3s}
+.dot.live{background:var(--green);animation:blink 1.4s infinite}
+.dot.warn{background:var(--warn)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.status-txt{font-size:11px;color:var(--muted);font-family:monospace}
+.offline-pill{font-size:10px;font-weight:700;font-family:monospace;padding:2px 8px;border-radius:20px;background:rgba(255,170,0,.1);border:1px solid var(--warn);color:var(--warn);letter-spacing:.06em;display:none}
+
+/* ── SEARCH ROW ── */
+.search-row{display:flex;gap:8px;align-items:center}
+.search-wrap{position:relative;flex:1}
+.search-input{width:100%;padding:10px 32px 10px 36px;background:var(--surface);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:15px;-webkit-appearance:none}
+.search-input:focus{outline:none;border-color:var(--accent)}
+.search-input::placeholder{color:var(--muted)}
+.search-icon{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:14px;pointer-events:none}
+.search-clear{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer;display:none;padding:2px 5px}
+
+/* Upload button in header */
+.upload-mini-btn{
+  flex-shrink:0;padding:9px 12px;
+  background:rgba(79,142,247,.12);border:1px solid rgba(79,142,247,.3);
+  border-radius:10px;color:var(--accent);font-size:13px;font-weight:600;
+  cursor:pointer;white-space:nowrap;
+}
+.upload-mini-btn:active{background:rgba(79,142,247,.2)}
+#fileInputHidden{display:none}
+
+/* ── UPLOAD SCREEN ── */
+.upload-screen{display:flex;flex-direction:column;height:100vh;overflow-y:auto}
+.upload-body{padding:24px 20px;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;min-height:70vh}
+.upload-icon{font-size:64px;margin-bottom:20px}
+.upload-title{font-size:22px;font-weight:800;margin-bottom:8px;text-align:center}
+.upload-sub{font-size:14px;color:var(--muted);text-align:center;line-height:1.6;margin-bottom:32px;max-width:300px}
+
+.upload-zone{
+  width:100%;max-width:340px;
+  border:2px dashed var(--border);border-radius:16px;
+  padding:32px 20px;text-align:center;
+  cursor:pointer;transition:border-color .2s,background .2s;
+  margin-bottom:20px;
+}
+.upload-zone:active,.upload-zone.drag{border-color:var(--accent);background:rgba(79,142,247,.06)}
+.upload-zone-icon{font-size:36px;margin-bottom:12px}
+.upload-zone-txt{font-size:15px;font-weight:600;color:var(--accent);margin-bottom:4px}
+.upload-zone-sub{font-size:12px;color:var(--muted)}
+
+.format-card{
+  width:100%;max-width:340px;
+  background:var(--surface);border:1px solid var(--border);border-radius:14px;
+  padding:16px;margin-bottom:20px;
+}
+.format-title{font-size:12px;font-weight:700;font-family:monospace;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;margin-bottom:12px}
+.format-row{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:12px;font-family:monospace;align-items:center;margin-bottom:6px}
+.col-badge{background:rgba(79,142,247,.12);border:1px solid rgba(79,142,247,.25);color:var(--accent);padding:2px 8px;border-radius:6px;font-weight:700;font-size:11px;width:fit-content}
+.col-desc{color:var(--muted)}
+.col-required{color:var(--red);font-size:10px}
+.col-optional{color:var(--muted);font-size:10px}
+
+.tip-box{
+  width:100%;max-width:340px;
+  background:rgba(0,204,102,.06);border:1px solid rgba(0,204,102,.2);
+  border-radius:12px;padding:14px;font-size:13px;color:var(--muted);line-height:1.6;
+}
+.tip-box strong{color:var(--green);display:block;margin-bottom:4px}
+
+/* ── COLUMN MAPPER ── */
+.mapper-screen{display:none;flex-direction:column;height:100vh;overflow-y:auto}
+.mapper-hdr{padding:14px 16px;border-bottom:1px solid var(--border);background:var(--bg);position:sticky;top:0;z-index:10}
+.mapper-hdr h2{font-size:16px;font-weight:700;margin-bottom:2px}
+.mapper-hdr p{font-size:12px;color:var(--muted)}
+.mapper-body{padding:16px;flex:1}
+.mapper-preview{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;margin-bottom:16px;overflow-x:auto}
+.mapper-preview-title{font-size:10px;font-family:monospace;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;margin-bottom:8px}
+.preview-table{font-size:11px;font-family:monospace;color:var(--muted);border-collapse:collapse;min-width:100%}
+.preview-table th{color:var(--accent);text-align:left;padding:3px 8px 3px 0;border-bottom:1px solid var(--border)}
+.preview-table td{padding:3px 8px 3px 0;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-group{margin-bottom:16px}
+.map-label{font-size:13px;font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:6px}
+.map-label .req{font-size:10px;color:var(--red);font-family:monospace}
+.map-label .opt{font-size:10px;color:var(--muted);font-family:monospace}
+.map-select{
+  width:100%;padding:10px 12px;
+  background:var(--surface);border:1px solid var(--border);border-radius:9px;
+  color:var(--text);font-size:14px;font-family:monospace;
+  -webkit-appearance:none;cursor:pointer;
+}
+.map-select:focus{outline:none;border-color:var(--accent)}
+.btn-load{
+  width:100%;padding:14px;border:none;border-radius:12px;
+  background:var(--accent);color:#fff;font-size:16px;font-weight:800;
+  cursor:pointer;margin-top:8px;
+}
+.btn-load:active{opacity:.85}
+.map-err{font-size:12px;color:var(--red);margin-top:6px;display:none;font-family:monospace}
+
+/* ── MAIN LIST ── */
+.main-screen{display:none;flex-direction:column;height:100vh;overflow:hidden}
+.results-count{font-size:11px;color:var(--muted);padding:7px 16px 3px;font-family:monospace;display:flex;justify-content:space-between;align-items:center}
+.file-name-tag{font-size:10px;font-family:monospace;color:var(--accent);background:rgba(79,142,247,.1);padding:2px 8px;border-radius:20px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.list{overflow-y:auto;flex:1}
+.person-item{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;transition:background .15s}
+.person-item:active{background:var(--surface)}
+.person-name{font-size:15px;font-weight:500;margin-bottom:3px}
+.person-meta{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.meta-badge{font-size:10px;padding:1px 7px;border-radius:20px;background:rgba(107,112,144,.1);border:1px solid var(--border);color:var(--muted)}
+.meta-badge.primary{background:rgba(79,142,247,.12);border-color:rgba(79,142,247,.3);color:var(--accent);font-family:monospace;font-weight:700}
+.go-btn{flex-shrink:0;padding:8px 14px;background:var(--accent);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
+.no-results{text-align:center;padding:40px 20px;color:var(--muted);font-size:14px}
+
+/* ── TRACKING SCREEN ── */
+.track-screen{display:none;flex-direction:column;height:100vh;overflow:hidden}
+.track-hdr{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--border);background:var(--bg);flex-shrink:0}
+.back-btn{background:none;border:none;color:var(--accent);font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
+.track-name{font-size:15px;font-weight:700;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.track-body{padding:16px;overflow-y:auto;flex:1}
+
+/* ── TURN CARD ── */
+.turn-card{border-radius:16px;padding:18px 16px;margin-bottom:14px;display:flex;align-items:center;gap:14px;border:2px solid var(--border);background:var(--surface);transition:all .4s}
+.turn-card.forward{border-color:var(--green);background:rgba(0,204,102,.07)}
+.turn-card.left   {border-color:var(--purple);background:rgba(167,139,250,.07)}
+.turn-card.right  {border-color:var(--warn);background:rgba(255,170,0,.07)}
+.turn-card.back   {border-color:var(--red);background:rgba(255,68,102,.07)}
+.turn-card.arrived{border-color:var(--green);background:rgba(0,204,102,.12)}
+.turn-card.waiting{border-color:var(--border);background:var(--surface)}
+.turn-arrow{font-size:48px;line-height:1;flex-shrink:0}
+.turn-instruction{font-size:21px;font-weight:800;line-height:1.2;margin-bottom:4px}
+.turn-instruction.forward{color:var(--green)}
+.turn-instruction.left   {color:var(--purple)}
+.turn-instruction.right  {color:var(--warn)}
+.turn-instruction.back   {color:var(--red)}
+.turn-instruction.arrived{color:var(--green)}
+.turn-instruction.waiting{color:var(--muted)}
+.turn-sub{font-size:12px;color:var(--muted);font-family:monospace}
+
+.compass-enable-btn{width:100%;padding:10px;margin-bottom:14px;border:1px solid rgba(79,142,247,.4);border-radius:10px;background:rgba(79,142,247,.06);color:var(--accent);font-size:13px;font-weight:600;cursor:pointer;display:none}
+
+/* ── DIST HERO ── */
+.dist-hero{text-align:center;padding:4px 12px 16px}
+.dist-lbl{font-size:11px;font-family:monospace;color:var(--muted);letter-spacing:.12em;text-transform:uppercase;margin-bottom:8px}
+.dist-num{font-family:monospace;font-size:clamp(52px,18vw,80px);font-weight:700;line-height:1;color:var(--green);letter-spacing:-2px;transition:color .4s}
+.dist-num.arrived{color:var(--warn)}
+.dist-unit{font-family:monospace;font-size:15px;color:var(--muted);margin-top:4px}
+.prog-wrap{margin:14px 0 5px;height:5px;background:var(--border);border-radius:3px;overflow:hidden}
+.prog-bar{height:100%;background:linear-gradient(90deg,var(--green),#00aaff);width:0%;transition:width .6s ease;border-radius:3px}
+.prog-labels{display:flex;justify-content:space-between;font-size:10px;font-family:monospace;color:var(--muted)}
+
+.arrived-box{display:none;background:rgba(0,204,102,.08);border:1px solid rgba(0,204,102,.3);border-radius:12px;padding:14px;text-align:center;margin-bottom:14px;font-size:15px;font-weight:700;color:var(--green)}
+
+/* ── STATS ── */
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:14px}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:12px}
+.stat-lbl{font-size:10px;font-family:monospace;color:var(--muted);letter-spacing:.1em;text-transform:uppercase;margin-bottom:4px}
+.stat-val{font-size:19px;font-family:monospace;font-weight:700}
+.stat-val.blue{color:var(--accent)} .stat-val.yellow{color:var(--warn)} .stat-val.purple{color:var(--purple)}
+
+/* ── COMPASS ── */
+.compass-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;display:flex;flex-direction:column;align-items:center;margin-bottom:14px}
+.compass-lbl{font-size:10px;font-family:monospace;color:var(--muted);letter-spacing:.12em;text-transform:uppercase;margin-bottom:12px;align-self:flex-start}
+
+.maps-btn{display:flex;width:100%;padding:12px;margin-bottom:12px;border:1px solid var(--border);border-radius:12px;background:transparent;color:var(--muted);font-size:13px;font-family:monospace;text-decoration:none;align-items:center;justify-content:center;gap:8px}
+.maps-btn:active{background:var(--surface)}
+.stop-btn{width:100%;padding:13px;border:1px solid var(--red);border-radius:12px;background:transparent;color:var(--red);font-size:14px;font-weight:700;cursor:pointer}
+.gps-err{font-size:12px;color:var(--red);display:none;padding:10px 14px;background:rgba(255,68,102,.08);border-radius:10px;border-left:2px solid var(--red);font-family:monospace;margin-bottom:12px}
+
+/* ── INSTALL ── */
+.install-box{margin:12px 16px 0;background:rgba(79,142,247,.06);border:1px solid rgba(79,142,247,.25);border-radius:12px;padding:13px;font-size:13px;color:var(--muted);display:none;line-height:1.5}
+.install-box strong{color:var(--accent);display:block;margin-bottom:3px}
+.install-close{float:right;background:none;border:none;color:var(--muted);font-size:18px;cursor:pointer}
+.install-btn{display:none;margin-top:9px;width:100%;padding:9px;background:var(--accent);color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer}
+</style>
+</head>
+<body>
+
+<!-- ══════════════ UPLOAD SCREEN ══════════════ -->
+<div class="upload-screen" id="uploadScreen">
+  <div class="install-box" id="installBox">
+    <button class="install-close" onclick="closeInstall()">×</button>
+    <strong>📲 Install Field Tracker</strong>
+    <span id="installMsg">Tap browser menu → "Add to Home Screen"</span>
+    <button class="install-btn" id="installBtn">Install App</button>
+  </div>
+
+  <div class="upload-body">
+    <div class="upload-icon">📋</div>
+    <div class="upload-title">Field Tracker</div>
+    <div class="upload-sub">Upload your Excel or CSV file to get started. The app reads names and GPS coordinates and lets you navigate to each person.</div>
+
+    <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInputHidden').click()">
+      <div class="upload-zone-icon">📂</div>
+      <div class="upload-zone-txt">Tap to upload file</div>
+      <div class="upload-zone-sub">.xlsx · .xls · .csv · .ods supported</div>
+    </div>
+    <input type="file" id="fileInputHidden" accept=".xlsx,.xls,.csv,.ods" onchange="onFileSelected(event)"/>
+
+    <div class="format-card">
+      <div class="format-title">📐 Required file format</div>
+      <div class="format-row">
+        <span class="col-badge">Name</span>
+        <span class="col-desc">Person's full name <span class="col-required">*required</span></span>
+      </div>
+      <div class="format-row">
+        <span class="col-badge">Latitude</span>
+        <span class="col-desc">GPS latitude (e.g. -8.743) <span class="col-required">*required</span></span>
+      </div>
+      <div class="format-row">
+        <span class="col-badge">Longitude</span>
+        <span class="col-desc">GPS longitude (e.g. 39.287) <span class="col-required">*required</span></span>
+      </div>
+      <div class="format-row">
+        <span class="col-badge">Group</span>
+        <span class="col-desc">Cluster/group label <span class="col-optional">(optional)</span></span>
+      </div>
+      <div class="format-row">
+        <span class="col-badge">Type</span>
+        <span class="col-desc">Category label <span class="col-optional">(optional)</span></span>
+      </div>
+    </div>
+
+    <div class="tip-box">
+      <strong>✅ Works with your Matandu file</strong>
+      Upload the same Excel file you have been using. After upload you will map which columns are name, latitude, and longitude.
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════ COLUMN MAPPER ══════════════ -->
+<div class="mapper-screen" id="mapperScreen">
+  <div class="mapper-hdr">
+    <h2>Map your columns</h2>
+    <p>Tell the app which column contains each piece of data</p>
+  </div>
+  <div class="mapper-body">
+    <!-- Preview table -->
+    <div class="mapper-preview">
+      <div class="mapper-preview-title">File preview (first 3 rows)</div>
+      <div style="overflow-x:auto"><table class="preview-table" id="previewTable"></table></div>
+    </div>
+
+    <!-- Name column -->
+    <div class="map-group">
+      <div class="map-label">👤 Name column <span class="req">*required</span></div>
+      <select class="map-select" id="mapName"></select>
+    </div>
+
+    <!-- Lat column -->
+    <div class="map-group">
+      <div class="map-label">🌐 Latitude column <span class="req">*required</span></div>
+      <select class="map-select" id="mapLat"></select>
+    </div>
+
+    <!-- Lng column -->
+    <div class="map-group">
+      <div class="map-label">🌐 Longitude column <span class="req">*required</span></div>
+      <select class="map-select" id="mapLng"></select>
+    </div>
+
+    <!-- Group column -->
+    <div class="map-group">
+      <div class="map-label">🏷️ Group/Cluster column <span class="opt">(optional)</span></div>
+      <select class="map-select" id="mapGroup"></select>
+    </div>
+
+    <!-- Type column -->
+    <div class="map-group">
+      <div class="map-label">📌 Type column <span class="opt">(optional)</span></div>
+      <select class="map-select" id="mapType"></select>
+    </div>
+
+    <div class="map-err" id="mapErr">Please select Name, Latitude, and Longitude columns.</div>
+    <button class="btn-load" onclick="loadData()">✅ Load People</button>
+    <br/><br/>
+    <button onclick="goBackToUpload()" style="width:100%;padding:11px;border:1px solid var(--border);border-radius:10px;background:transparent;color:var(--muted);font-size:13px;cursor:pointer;margin-top:6px">← Upload different file</button>
+    <br/><br/>
+  </div>
+</div>
+
+<!-- ══════════════ MAIN LIST ══════════════ -->
+<div class="main-screen" id="mainScreen">
+  <div class="hdr">
+    <div class="hdr-top">
+      <div class="hdr-title">Field <span>Tracker</span></div>
+      <div class="status-wrap">
+        <span class="offline-pill" id="offlinePill">OFFLINE</span>
+        <span class="dot" id="dot"></span>
+        <span class="status-txt" id="statusTxt">READY</span>
+      </div>
+    </div>
+    <div class="search-row">
+      <div class="search-wrap">
+        <span class="search-icon">🔍</span>
+        <input class="search-input" id="searchInput" type="text" placeholder="Search name…" oninput="onSearch()" autocomplete="off" autocorrect="off" spellcheck="false"/>
+        <button class="search-clear" id="clearBtn" onclick="clearSearch()">×</button>
+      </div>
+      <button class="upload-mini-btn" onclick="document.getElementById('fileInputHidden2').click()">📂 New file</button>
+      <input type="file" id="fileInputHidden2" accept=".xlsx,.xls,.csv,.ods" onchange="onFileSelected(event)" style="display:none"/>
+    </div>
+  </div>
+  <div class="results-count" id="resultsCount">
+    <span id="countTxt">Showing all people</span>
+    <span class="file-name-tag" id="fileNameTag"></span>
+  </div>
+  <div class="list" id="peopleList"></div>
+</div>
+
+<!-- ══════════════ TRACKING SCREEN ══════════════ -->
+<div class="track-screen" id="trackScreen">
+  <div class="track-hdr">
+    <button class="back-btn" onclick="stopTracking()">← Back</button>
+    <div class="track-name" id="trackName">—</div>
+    <div class="status-wrap">
+      <span class="dot" id="tDot"></span>
+      <span class="status-txt" id="tStatus">IDLE</span>
+    </div>
+  </div>
+  <div class="track-body">
+    <div class="gps-err" id="gpsErr"></div>
+
+    <div class="turn-card waiting" id="turnCard">
+      <div class="turn-arrow" id="turnArrow">🧭</div>
+      <div>
+        <div class="turn-instruction waiting" id="turnInstr">Getting GPS…</div>
+        <div class="turn-sub" id="turnSub">waiting for location</div>
+      </div>
+    </div>
+
+    <button class="compass-enable-btn" id="compassBtn" onclick="requestCompass()">📡 Tap to enable compass</button>
+
+    <div class="arrived-box" id="arrivedBox">✅ You have arrived!</div>
+
+    <div class="dist-hero">
+      <div class="dist-lbl">Distance remaining</div>
+      <div class="dist-num" id="distNum">—</div>
+      <div class="dist-unit" id="distUnit">meters</div>
+      <div class="prog-wrap"><div class="prog-bar" id="progBar"></div></div>
+      <div class="prog-labels"><span id="progStart">—</span><span id="progPct">0% covered</span><span>0</span></div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="stat-lbl">To Destination</div><div class="stat-val blue" id="sBearing">—</div></div>
+      <div class="stat"><div class="stat-lbl">Facing</div><div class="stat-val purple" id="sFacing">—</div></div>
+      <div class="stat"><div class="stat-lbl">GPS Accuracy</div><div class="stat-val yellow" id="sAcc">—</div></div>
+      <div class="stat"><div class="stat-lbl">GPS Updates</div><div class="stat-val" id="sUpdates">0</div></div>
+    </div>
+
+    <div class="compass-card">
+      <div class="compass-lbl">Live compass</div>
+      <svg viewBox="0 0 220 220" width="185" height="185" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="110" cy="110" r="103" fill="none" stroke="#222636" stroke-width="1.5"/>
+        <circle cx="110" cy="110" r="94" fill="#13161f"/>
+        <line x1="110" y1="18" x2="110" y2="32" stroke="#222636" stroke-width="2"/>
+        <line x1="110" y1="188" x2="110" y2="202" stroke="#222636" stroke-width="2"/>
+        <line x1="18" y1="110" x2="32" y2="110" stroke="#222636" stroke-width="2"/>
+        <line x1="188" y1="110" x2="202" y2="110" stroke="#222636" stroke-width="2"/>
+        <text x="110" y="28" text-anchor="middle" font-size="13" font-weight="700" fill="#ff4466" font-family="monospace">N</text>
+        <text x="110" y="208" text-anchor="middle" font-size="13" fill="#6b7090" font-family="monospace">S</text>
+        <text x="206" y="115" text-anchor="middle" font-size="13" fill="#6b7090" font-family="monospace">E</text>
+        <text x="14" y="115" text-anchor="middle" font-size="13" fill="#6b7090" font-family="monospace">W</text>
+        <g id="destNeedle" style="transform-origin:110px 110px">
+          <polygon points="110,36 103,110 117,110" fill="#00cc66" opacity=".9"/>
+          <polygon points="110,184 103,110 117,110" fill="#1e2433"/>
+          <circle cx="110" cy="110" r="5" fill="#0f1117" stroke="#222636" stroke-width="1.5"/>
+          <circle cx="110" cy="110" r="2.5" fill="#00cc66"/>
+        </g>
+        <g id="youNeedle" style="transform-origin:110px 110px">
+          <polygon points="110,42 105,110 115,110" fill="#4f8ef7" opacity=".7"/>
+          <polygon points="110,178 105,110 115,110" fill="#4f8ef7" opacity=".2"/>
+        </g>
+        <text id="needleDeg" x="110" y="132" text-anchor="middle" font-size="10" fill="#6b7090" font-family="monospace"></text>
+        <rect x="18" y="196" width="10" height="4" rx="2" fill="#00cc66"/>
+        <text x="32" y="201" font-size="9" fill="#6b7090" font-family="monospace">destination</text>
+        <rect x="110" y="196" width="10" height="4" rx="2" fill="#4f8ef7"/>
+        <text x="124" y="201" font-size="9" fill="#6b7090" font-family="monospace">you facing</text>
+      </svg>
+    </div>
+
+    <a class="maps-btn" id="mapsBtn" href="#" target="_blank">🗺️ Open in Google Maps ↗</a>
+    <button class="stop-btn" onclick="stopTracking()">⏹ Stop & Go Back</button>
+    <br/><br/>
+  </div>
+</div>
+
+<script>
+// ── PWA ───────────────────────────────────────────────────────────
+if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});
+function syncOnline(){document.getElementById('offlinePill').style.display=navigator.onLine?'none':'inline-block';}
+window.addEventListener('online',syncOnline);window.addEventListener('offline',syncOnline);syncOnline();
+
+let deferredPrompt=null;
+window.addEventListener('beforeinstallprompt',e=>{
+  e.preventDefault();deferredPrompt=e;
+  document.getElementById('installBox').style.display='block';
+  document.getElementById('installBtn').style.display='block';
+  document.getElementById('installMsg').style.display='none';
+});
+window.addEventListener('appinstalled',()=>closeInstall());
+document.getElementById('installBtn').addEventListener('click',async()=>{
+  if(!deferredPrompt)return;deferredPrompt.prompt();await deferredPrompt.userChoice;closeInstall();deferredPrompt=null;
+});
+const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)&&!window.MSStream;
+const isSA=window.navigator.standalone||window.matchMedia('(display-mode:standalone)').matches;
+if(isIOS&&!isSA){document.getElementById('installBox').style.display='block';document.getElementById('installMsg').textContent='Tap Share (□↑) then "Add to Home Screen"';}
+function closeInstall(){document.getElementById('installBox').style.display='none';}
+
+// ── FILE READING ─────────────────────────────────────────────────
+let rawRows=[], headers=[], fileName='';
+
+function onFileSelected(e){
+  const file=e.target.files[0];
+  if(!file)return;
+  fileName=file.name;
+  const reader=new FileReader();
+  reader.onload=ev=>{
+    const data=new Uint8Array(ev.target.result);
+    const wb=XLSX.read(data,{type:'array'});
+    const ws=wb.Sheets[wb.SheetNames[0]];
+    rawRows=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
+    if(rawRows.length<2){alert('File appears empty or has only one row.');return;}
+    headers=rawRows[0].map((h,i)=>h?String(h):`Column ${i+1}`);
+    showMapper();
+  };
+  reader.readAsArrayBuffer(file);
+  e.target.value=''; // reset so same file can be re-selected
+}
+
+function showMapper(){
+  show('mapperScreen');
+
+  // Preview table
+  const tbl=document.getElementById('previewTable');
+  const previewRows=rawRows.slice(0,4); // header + 3 rows
+  tbl.innerHTML='<tr>'+headers.map(h=>`<th>${h}</th>`).join('')+'</tr>'+
+    previewRows.slice(1).map(r=>'<tr>'+headers.map((_,i)=>`<td>${r[i]??''}</td>`).join('')+'</tr>').join('');
+
+  // Auto-detect columns
+  const NONE='-- None --';
+  const selects=['mapName','mapLat','mapLng','mapGroup','mapType'];
+  const hints={
+    mapName:['name','jina','respondent','fullname'],
+    mapLat:['lat','latitude'],
+    mapLng:['lng','lon','longitude'],
+    mapGroup:['cluster','group','grp','kikundi'],
+    mapType:['type','aina','category']
+  };
+
+  selects.forEach(id=>{
+    const sel=document.getElementById(id);
+    const isRequired=id==='mapName'||id==='mapLat'||id==='mapLng';
+    sel.innerHTML=(isRequired?'':(`<option value="">${NONE}</option>`))+
+      headers.map((h,i)=>`<option value="${i}">${h}</option>`).join('');
+    // Auto-select best match
+    const h=hints[id];
+    const match=headers.findIndex(col=>h.some(k=>col.toLowerCase().includes(k)));
+    if(match>=0) sel.value=String(match);
+    else if(!isRequired) sel.value='';
+  });
+}
+
+function goBackToUpload(){show('uploadScreen');}
+
+function loadData(){
+  const err=document.getElementById('mapErr');
+  err.style.display='none';
+
+  const nameCol=parseInt(document.getElementById('mapName').value);
+  const latCol =parseInt(document.getElementById('mapLat').value);
+  const lngCol =parseInt(document.getElementById('mapLng').value);
+  const grpCol =document.getElementById('mapGroup').value;
+  const typCol =document.getElementById('mapType').value;
+
+  if(isNaN(nameCol)||isNaN(latCol)||isNaN(lngCol)){
+    err.style.display='block';return;
+  }
+
+  PEOPLE=[];
+  rawRows.slice(1).forEach(row=>{
+    const name=String(row[nameCol]||'').trim();
+    const lat =parseFloat(row[latCol]);
+    const lng =parseFloat(row[lngCol]);
+    if(!name||isNaN(lat)||isNaN(lng))return;
+    PEOPLE.push({
+      name,lat,lng,
+      group:grpCol!==''?String(row[parseInt(grpCol)]||''):'',
+      type: typCol!==''?String(row[parseInt(typCol)]||''):'',
+    });
+  });
+
+  if(PEOPLE.length===0){
+    err.textContent='No valid rows found. Check that latitude and longitude columns contain numbers.';
+    err.style.display='block';return;
+  }
+
+  document.getElementById('fileNameTag').textContent=fileName;
+  renderList(PEOPLE);
+  show('mainScreen');
+}
+
+// ── LIST ─────────────────────────────────────────────────────────
+let PEOPLE=[];
+
+function renderList(items){
+  const list=document.getElementById('peopleList');
+  const txt=document.getElementById('countTxt');
+  txt.textContent=items.length===PEOPLE.length?`Showing all ${PEOPLE.length} people`:`${items.length} of ${PEOPLE.length} people`;
+  if(!items.length){list.innerHTML='<div class="no-results">No one found.<br>Try a different name.</div>';return;}
+  list.innerHTML=items.map(p=>{
+    const idx=PEOPLE.indexOf(p);
+    return`<div class="person-item" onclick="startTracking(${idx})">
+      <div>
+        <div class="person-name">${p.name}</div>
+        <div class="person-meta">
+          ${p.group?`<span class="meta-badge primary">${p.group}</span>`:''}
+          ${p.type?`<span class="meta-badge">${p.type}</span>`:''}
+        </div>
+      </div>
+      <button class="go-btn" onclick="event.stopPropagation();startTracking(${idx})">▶ Go</button>
+    </div>`;
+  }).join('');
+}
+
+function onSearch(){
+  const q=document.getElementById('searchInput').value.toLowerCase().trim();
+  document.getElementById('clearBtn').style.display=q?'block':'none';
+  renderList(q?PEOPLE.filter(p=>p.name.toLowerCase().includes(q)):PEOPLE);
+}
+function clearSearch(){document.getElementById('searchInput').value='';document.getElementById('clearBtn').style.display='none';renderList(PEOPLE);}
+
+// ── MATH ─────────────────────────────────────────────────────────
+function toRad(d){return d*Math.PI/180}
+function toDeg(r){return r*180/Math.PI}
+function calcDist(a,b,c,d){const R=6371000,dL=toRad(c-a),dN=toRad(d-b);const x=Math.sin(dL/2)**2+Math.cos(toRad(a))*Math.cos(toRad(c))*Math.sin(dN/2)**2;return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));}
+function calcBearing(a,b,c,d){const dN=toRad(d-b);const y=Math.sin(dN)*Math.cos(toRad(c));const x=Math.cos(toRad(a))*Math.sin(toRad(c))-Math.sin(toRad(a))*Math.cos(toRad(c))*Math.cos(dN);return(toDeg(Math.atan2(y,x))+360)%360;}
+function toCard(b){return['N','NE','E','SE','S','SW','W','NW'][Math.round(b/45)%8]}
+function fmtD(m){return m>=1000?{v:(m/1000).toFixed(2),u:'km'}:{v:Math.round(m)+'',u:'meters'}}
+
+// ── TURN LOGIC ────────────────────────────────────────────────────
+function getTurn(dest,face){
+  let d=dest-face; while(d>180)d-=360; while(d<-180)d+=360;
+  if(Math.abs(d)<=20)      return{t:'forward',a:'⬆️',i:'Go straight ahead',   s:'You are facing the right direction'};
+  if(d>20&&d<=90)          return{t:'right',  a:'↪️',i:'Turn right',          s:`Turn ${Math.round(d)}° to the right`};
+  if(d<-20&&d>=-90)        return{t:'left',   a:'↩️',i:'Turn left',           s:`Turn ${Math.abs(Math.round(d))}° to the left`};
+  if(d>90&&d<=160)         return{t:'right',  a:'🔄',i:'Turn sharply right',  s:`Turn ${Math.round(d)}° to the right`};
+  if(d<-90&&d>=-160)       return{t:'left',   a:'🔄',i:'Turn sharply left',   s:`Turn ${Math.abs(Math.round(d))}° to the left`};
+  return                         {t:'back',   a:'🔃',i:'Turn around',         s:'Destination is behind you'};
+}
+
+// ── STATE ─────────────────────────────────────────────────────────
+let watchId=null,target=null,startDist=null,updates=0,destAngle=0,youAngle=0,facingDeg=null,compassOn=false;
+
+// ── COMPASS ───────────────────────────────────────────────────────
+function requestCompass(){
+  if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+    DeviceOrientationEvent.requestPermission().then(s=>{if(s==='granted')listenCompass();document.getElementById('compassBtn').style.display='none';}).catch(()=>{});
+  } else {listenCompass();document.getElementById('compassBtn').style.display='none';}
+}
+function listenCompass(){
+  if(compassOn)return; compassOn=true;
+  const evt='ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation';
+  window.addEventListener(evt,e=>{
+    let h=null;
+    if(e.absolute&&e.alpha!==null)h=(360-e.alpha)%360;
+    else if(e.webkitCompassHeading!==undefined)h=e.webkitCompassHeading;
+    else if(e.alpha!==null)h=(360-e.alpha)%360;
+    if(h===null)return;
+    facingDeg=h;
+    let diff=h-youAngle; while(diff>180)diff-=360; while(diff<-180)diff+=360;
+    youAngle+=diff;
+    document.getElementById('youNeedle').style.transform=`rotate(${youAngle}deg)`;
+    document.getElementById('sFacing').textContent=toCard(Math.round(h));
+    if(target)updateTurnCard();
+  },true);
+}
+function updateTurnCard(){
+  if(facingDeg===null)return;
+  const turn=getTurn(destAngle,facingDeg);
+  const card=document.getElementById('turnCard');
+  card.className='turn-card '+turn.t;
+  document.getElementById('turnArrow').textContent=turn.a;
+  const instr=document.getElementById('turnInstr');
+  instr.className='turn-instruction '+turn.t;
+  instr.textContent=turn.i;
+  document.getElementById('turnSub').textContent=turn.s;
+}
+
+// ── TRACKING ─────────────────────────────────────────────────────
+function startTracking(idx){
+  target=PEOPLE[idx];startDist=null;updates=0;destAngle=0;youAngle=0;
+  show('trackScreen');
+  document.getElementById('trackName').textContent=target.name;
+  document.getElementById('arrivedBox').style.display='none';
+  document.getElementById('gpsErr').style.display='none';
+  document.getElementById('distNum').textContent='—';
+  document.getElementById('progBar').style.width='0%';
+  document.getElementById('sFacing').textContent='—';
+  const card=document.getElementById('turnCard');
+  card.className='turn-card waiting';
+  document.getElementById('turnArrow').textContent='🧭';
+  document.getElementById('turnInstr').className='turn-instruction waiting';
+  document.getElementById('turnInstr').textContent='Getting GPS…';
+  document.getElementById('turnSub').textContent='waiting for location';
+  setTS('','GETTING GPS…');
+
+  watchId=navigator.geolocation.watchPosition(onGPS,onGPSErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+
+  if(!compassOn){
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      document.getElementById('compassBtn').style.display='block';
+    } else listenCompass();
+  }
+}
+
+function onGPS(pos){
+  const lat=pos.coords.latitude,lng=pos.coords.longitude,acc=pos.coords.accuracy;
+  const dist=calcDist(lat,lng,target.lat,target.lng);
+  const bear=calcBearing(lat,lng,target.lat,target.lng);
+  if(startDist===null)startDist=dist;
+  updates++;
+  setTS('live','TRACKING');
+
+  // Smooth destination needle
+  let diff=bear-destAngle; while(diff>180)diff-=360; while(diff<-180)diff+=360;
+  destAngle+=diff;
+  document.getElementById('destNeedle').style.transform=`rotate(${destAngle}deg)`;
+  document.getElementById('needleDeg').textContent=Math.round(bear)+'°';
+
+  const fmt=fmtD(dist);
+  document.getElementById('distNum').textContent=fmt.v;
+  document.getElementById('distUnit').textContent=fmt.u;
+
+  const covered=Math.max(0,startDist-dist);
+  const pct=startDist>0?Math.min(100,covered/startDist*100):0;
+  document.getElementById('progBar').style.width=pct.toFixed(1)+'%';
+  const fs=fmtD(startDist);
+  document.getElementById('progStart').textContent=fs.v+' '+fs.u;
+  document.getElementById('progPct').textContent=Math.round(pct)+'% covered';
+
+  const arrived=dist<10;
+  document.getElementById('arrivedBox').style.display=arrived?'block':'none';
+  document.getElementById('distNum').className='dist-num'+(arrived?' arrived':'');
+
+  if(arrived){
+    setTS('warn','ARRIVED');
+    const card=document.getElementById('turnCard');
+    card.className='turn-card arrived';
+    document.getElementById('turnArrow').textContent='✅';
+    document.getElementById('turnInstr').className='turn-instruction arrived';
+    document.getElementById('turnInstr').textContent='You have arrived!';
+    document.getElementById('turnSub').textContent='Within 10 meters';
+  } else if(facingDeg!==null){
+    updateTurnCard();
+  } else {
+    document.getElementById('turnCard').className='turn-card waiting';
+    document.getElementById('turnArrow').textContent='🧭';
+    document.getElementById('turnInstr').className='turn-instruction waiting';
+    document.getElementById('turnInstr').textContent='Head '+toCard(bear);
+    document.getElementById('turnSub').textContent='Enable compass above for turn directions';
+  }
+
+  document.getElementById('sBearing').textContent=Math.round(bear)+'° '+toCard(bear);
+  document.getElementById('sAcc').textContent=Math.round(acc)+' m';
+  document.getElementById('sUpdates').textContent=updates;
+  document.getElementById('mapsBtn').href=`https://www.google.com/maps/dir/${lat},${lng}/${target.lat},${target.lng}`;
+}
+
+function onGPSErr(e){
+  const msgs=['','Location denied — allow in settings.','Position unavailable.','GPS timed out — retrying…'];
+  const err=document.getElementById('gpsErr');
+  err.textContent=msgs[e.code]||'GPS error.';
+  err.style.display='block';
+  setTS('','GPS ERROR');
+}
+
+function stopTracking(){
+  if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null;}
+  target=null;startDist=null;
+  show('mainScreen');
+}
+
+// ── HELPERS ───────────────────────────────────────────────────────
+function show(id){
+  ['uploadScreen','mapperScreen','mainScreen','trackScreen'].forEach(s=>{
+    const el=document.getElementById(s);
+    el.style.display=s===id?(s==='mainScreen'||s==='trackScreen'?'flex':'flex'):'none';
+  });
+}
+function setTS(t,tx){const d=document.getElementById('tDot');d.className='dot'+(t?' '+t:'');document.getElementById('tStatus').textContent=tx;}
+</script>
+</body>
+</html>
